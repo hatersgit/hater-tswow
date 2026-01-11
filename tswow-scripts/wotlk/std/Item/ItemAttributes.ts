@@ -36,14 +36,14 @@ import {
 
 export interface ItemAttributesConfig {
     stats?: Array<[Stat, number]>;
-    disenchant?: boolean;
+    disenchant?: number; // uint32: 0 = auto-determine based on item level, non-0 = use this disenchant ID
     price?: boolean;
     armorOrDamage?: boolean;
 }
 
 export class ItemAttributes extends CellSystem<ItemTemplate> {
     private stats: Array<[Stat, number]> = [];
-    private disenchant: boolean = true;
+    private disenchant: number = 0; // uint32: 0 = auto-determine, non-0 = use this ID
     private price: boolean = true;
     private armorOrDamage: boolean = true;
     private static debugLogPath: string = path.join(process.cwd(), "itemization debug.log");
@@ -288,14 +288,70 @@ export class ItemAttributes extends CellSystem<ItemTemplate> {
 
     private applyDisenchant(): void {
         ItemAttributes.log(`--- applyDisenchant() called ---`);
-        ItemAttributes.log(`disenchant flag: ${this.disenchant}`);
-        // Stub: Will be implemented later to set disenchant loot
-        if (!this.disenchant) {
-            ItemAttributes.log(`Setting disenchant to 0`);
-            this.owner.Disenchant.set(0);
+        ItemAttributes.log(`disenchant value: ${this.disenchant}`);
+        
+        const itemLevel = this.owner.ItemLevel.get();
+        const requiredSkill = itemLevel * 5;
+        ItemAttributes.log(`Item Level: ${itemLevel}, Required Disenchant Skill: ${requiredSkill}`);
+        
+        let disenchantId: number;
+        
+        if (this.disenchant === 0) {
+            // Auto-determine disenchant loot template based on item level
+            ItemAttributes.log(`disenchant is 0, auto-determining based on item level ${itemLevel}`);
+            disenchantId = this.determineDisenchantTemplate(itemLevel);
+            ItemAttributes.log(`Auto-determined disenchant ID: ${disenchantId} (stub)`);
         } else {
-            ItemAttributes.log(`Keeping existing disenchant value: ${this.owner.Disenchant.get()}`);
+            // Use the provided disenchant ID directly
+            disenchantId = this.disenchant;
+            ItemAttributes.log(`Using provided disenchant ID: ${disenchantId}`);
         }
+        
+        // Set disenchant ID
+        this.owner.Disenchant.set(disenchantId);
+        ItemAttributes.log(`Set disenchant ID to: ${disenchantId}`);
+        
+        // Always set required disenchant skill = item level * 5
+        this.owner.RequiredDisenchantSkill.set(requiredSkill);
+        ItemAttributes.log(`Set required disenchant skill to: ${requiredSkill}`);
+    }
+    
+    private determineDisenchantTemplate(itemLevel: number): number {
+        ItemAttributes.log(`  determineDisenchantTemplate() called for item level ${itemLevel}`);
+        
+        // Determine disenchant loot template ID based on item level ranges
+        let disenchantId: number;
+        
+        if (itemLevel >= 5 && itemLevel <= 15) {
+            disenchantId = 1;
+        } else if (itemLevel >= 16 && itemLevel <= 20) {
+            disenchantId = 2;
+        } else if (itemLevel >= 21 && itemLevel <= 25) {
+            disenchantId = 3;
+        } else if (itemLevel >= 26 && itemLevel <= 30) {
+            disenchantId = 4;
+        } else if (itemLevel >= 31 && itemLevel <= 35) {
+            disenchantId = 5;
+        } else if (itemLevel >= 36 && itemLevel <= 40) {
+            disenchantId = 6;
+        } else if (itemLevel >= 41 && itemLevel <= 45) {
+            disenchantId = 7;
+        } else if (itemLevel >= 46 && itemLevel <= 50) {
+            disenchantId = 9;
+        } else if (itemLevel >= 51 && itemLevel <= 55) {
+            disenchantId = 10;
+        } else if (itemLevel >= 56 && itemLevel <= 60) {
+            disenchantId = 11;
+        } else if (itemLevel >= 61 && itemLevel <= 65) {
+            disenchantId = 12;
+        } else {
+            // Fallback for item levels outside the specified ranges
+            ItemAttributes.log(`  WARNING: Item level ${itemLevel} is outside known disenchant ranges, using 0`);
+            disenchantId = 0;
+        }
+        
+        ItemAttributes.log(`  Determined disenchant ID: ${disenchantId} for item level ${itemLevel}`);
+        return disenchantId;
     }
 
     private applyPrice(): void {
