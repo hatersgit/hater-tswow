@@ -28,6 +28,7 @@ import {
     weaponDamageMod, 
     weaponSubClass,
     itemStats,
+    armorSubClass,
     exponent,
     exponentInverse,
     getArmorTypeName
@@ -156,8 +157,16 @@ export class ItemAttributes extends CellSystem<ItemTemplate> {
         ItemAttributes.log(`qualityMod: ${qualityMod}`);
         
         if (qualityMod) {
+            // Calculate ItemBudget from ItemLevel
+            // Formula: (QualityMod × SlotMod)^exponent / SlotMod
+            // This gives us a "normalized budget" that represents the stat allocation budget
+            // Note: According to README, ItemBudget = StatBudget × SlotMod, and
+            // StatBudget = Σ((StatValue × StatMod)^exponent)
+            // The division by SlotMod here normalizes the budget for direct stat allocation
             const budget = Math.pow(qualityMod * effectiveSlotMod, exponent) / effectiveSlotMod;
-            ItemAttributes.log(`Calculated budget: ${budget}`);
+            ItemAttributes.log(`Calculated budget: ${budget} (formula: (${qualityMod} × ${effectiveSlotMod})^${exponent} / ${effectiveSlotMod})`);
+            ItemAttributes.log(`  Exponent: ${exponent} (log(2)/log(1.5) ≈ 1.7095)`);
+            ItemAttributes.log(`  This budget represents the stat allocation budget (StatBudget equivalent)`);
             this.owner.ItemBudget = budget;
             ItemAttributes.log(`Stored budget on item: ${this.owner.ItemBudget}`);
             return budget;
@@ -218,8 +227,20 @@ export class ItemAttributes extends CellSystem<ItemTemplate> {
         this.owner.Stats.clearAll();
 
         // Apply each stat based on percentage
+        // According to README:
+        // - StatBudget = Σ((StatValue × StatMod)^exponent) for each stat
+        // - ItemBudget = StatBudget × SlotMod
+        // - Exponent = log(2)/log(1.5) ≈ 1.7095
+        // 
+        // The stored itemBudget is already normalized (divided by SlotMod), so we can use it directly
+        // For each stat: statBudget = itemBudget × (percent / 100)
+        // Then: statBudget = (StatValue × StatMod)^exponent
+        // Therefore: StatValue = (statBudget / StatMod)^(1/exponent) = (statBudget / StatMod)^exponentInverse
         ItemAttributes.log(`Applying stats...`);
+        ItemAttributes.log(`  Exponent: ${exponent} (log(2)/log(1.5) ≈ 1.7095)`);
+        ItemAttributes.log(`  ExponentInverse: ${exponentInverse} (1/exponent)`);
         for (const [statType, percent] of this.stats) {
+            // Allocate percentage of budget to this stat
             const statBudget = itemBudget * (percent / 100);
             ItemAttributes.log(`  Stat ${statType} (${percent}%): statBudget=${statBudget}`);
             
@@ -244,9 +265,13 @@ export class ItemAttributes extends CellSystem<ItemTemplate> {
                 continue;
             }
             
-            // Calculate stat value using the formula from loothaven: Math.pow(statBudget / effectiveStatMod, exponentInverse)
+            // Calculate stat value using the inverse exponent formula
+            // Formula: StatValue = (statBudget / StatMod)^exponentInverse
+            // This is the inverse of: statBudget = (StatValue × StatMod)^exponent
             const statValue = Math.ceil(Math.pow(statBudget / effectiveStatMod, exponentInverse));
-            ItemAttributes.log(`  Calculated statValue: ${statValue} (formula: Math.pow(${statBudget} / ${effectiveStatMod}, ${exponentInverse}))`);
+            ItemAttributes.log(`  Calculated statValue: ${statValue}`);
+            ItemAttributes.log(`    Formula: Math.pow(${statBudget} / ${effectiveStatMod}, ${exponentInverse})`);
+            ItemAttributes.log(`    Verification: (${statValue} × ${effectiveStatMod})^${exponent} = ${Math.pow(statValue * effectiveStatMod, exponent)} (should be close to ${statBudget})`);
             
             this.owner.Stats.add(statType, statValue);
             ItemAttributes.log(`  Added stat ${statType} with value ${statValue} to item`);
@@ -295,8 +320,21 @@ export class ItemAttributes extends CellSystem<ItemTemplate> {
             return;
         }
 
-        const sellMod = invType.sellMod;
-        ItemAttributes.log(`sellMod: ${sellMod}`);
+        const inventorySellMod = invType.sellMod;
+        ItemAttributes.log(`inventorySellMod (slot modifier): ${inventorySellMod}`);
+        
+        // Get subclass sellMod for armor items
+        let subclassSellMod = 1; // Default for weapons (no subclass modifier)
+        if (itemClass === 4) {
+            const subclass = this.owner.Class.getSubclass();
+            const subclassData = armorSubClass[subclass];
+            if (subclassData && subclassData.sellMod) {
+                subclassSellMod = subclassData.sellMod;
+                ItemAttributes.log(`subclassSellMod (material modifier for ${subclassData.name}): ${subclassSellMod}`);
+            } else {
+                ItemAttributes.log(`WARNING: No subclass sellMod found for subclass ${subclass}, using default 1`);
+            }
+        }
         
         const qualityEntry = qualityCoefficients[quality];
         if (!qualityEntry) {
@@ -304,16 +342,28 @@ export class ItemAttributes extends CellSystem<ItemTemplate> {
             return;
         }
 
-        const baseSellValue = qualityEntry.sellValue(itemLevel);
-        ItemAttributes.log(`baseSellValue: ${baseSellValue}`);
+        // The sellValue formula gives the BASE BUY PRICE for a chest piece (inventoryType 5) of Plate quality
+        // We need to apply BOTH modifiers: inventoryType sellMod (slot) AND subclass sellMod (material type)
+        const baseBuyPrice = qualityEntry.sellValue(itemLevel);
+        ItemAttributes.log(`baseBuyPrice (from formula, for plate chest): ${baseBuyPrice}`);
         
-        const sellPriceInCopper = Math.ceil(baseSellValue * sellMod);
-        ItemAttributes.log(`sellPriceInCopper: ${sellPriceInCopper}`);
+        // Apply both modifiers to get the buy price for this specific slot and material type
+        // According to README: "Weight coefficients for plate, mail, leather, and cloth are derived 
+        // by dividing the plate chest piece against the chest of each other subclass"
+        const buyPriceInCopper = Math.ceil(baseBuyPrice * inventorySellMod * subclassSellMod);
+        ItemAttributes.log(`buyPriceInCopper (adjusted for slot ${inventorySellMod} × material ${subclassSellMod}): ${buyPriceInCopper}`);
         
-        const buyPriceInCopper = sellPriceInCopper * 5;
-        ItemAttributes.log(`buyPriceInCopper: ${buyPriceInCopper}`);
+        // According to README:
+        // - Rings (11), Amulets (2), and Off-hand items (23) sell for 25% of buy price
+        // - All other armor types sell for 20% of buy price
+        const isRingAmuletOrOffhand = inventoryType === 2 || inventoryType === 11 || inventoryType === 23;
+        const sellPercentage = isRingAmuletOrOffhand ? 0.25 : 0.20;
+        ItemAttributes.log(`Item type: ${isRingAmuletOrOffhand ? 'Ring/Amulet/Off-hand' : 'Other armor'}, sell percentage: ${sellPercentage * 100}%`);
+        
+        const sellPriceInCopper = Math.ceil(buyPriceInCopper * sellPercentage);
+        ItemAttributes.log(`sellPriceInCopper (${sellPercentage * 100}% of buy price): ${sellPriceInCopper}`);
 
-        // Set sell price (buy price is typically 5x sell price)
+        // Set prices correctly: sell price should be lower than buy price
         this.owner.Price.setAsCopper(sellPriceInCopper, buyPriceInCopper, 1);
         ItemAttributes.log(`Price set: Sell=${sellPriceInCopper} copper, Buy=${buyPriceInCopper} copper`);
         

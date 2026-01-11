@@ -34,6 +34,20 @@ function qC(lvl: number, mult: number, base: number): number {
     return lvl * mult + base;
 }
 
+/**
+ * Exponent: log(2)/log(1.5) ≈ 1.7095
+ * 
+ * This exponent is applied to inflate the expense of a stat into a StatValue.
+ * It makes a lone stat of higher quantity more expensive than multiple lower quantity stats
+ * while maintaining a relatively similar overall expense.
+ * 
+ * Example: At item level 172, 100 strength ≈ 53 strength + 53 agility + 53 crit
+ * 
+ * Formula relationships:
+ * - StatBudget = Σ((StatValue × StatMod)^exponent) for each stat
+ * - ItemBudget = StatBudget × SlotMod
+ * - When calculating from ItemLevel: ItemBudget = (QualityMod × SlotMod)^exponent / SlotMod
+ */
 export const exponent: number = Math.log(2) / Math.log(1.5);
 export const exponentInverse: number = 1 / exponent;
 
@@ -490,7 +504,7 @@ export const armorData: any = {
     },
 };
 
-const armorSubClass: { [key: number]: any } = {
+export const armorSubClass: { [key: number]: any } = {
     0: { name: "Miscellaneous", sellMod: 28 / 16, tooltip: 0 },
     1: { name: "Cloth", sellMod: 9 / 16, tooltip: 1 },
     2: { name: "Leather", sellMod: 11 / 16, tooltip: 1 },
@@ -528,9 +542,9 @@ export const itemStats: { [key: string | number]: any } = {
         type: 0,
         statMod: (_slot: number, quality: number, lvl: number) =>
             dataFilter(quality, lvl, [
-                { quality: 4, min: 1, mod: 2 / 3 },
-                { quality: 3, min: 1, mod: 2 / 3 },
-                { quality: 2, min: 1, mod: 2 / 3 },
+                { quality: 4, min: 1, mod: 3 / 3 },
+                { quality: 3, min: 1, mod: 3 / 3 },
+                { quality: 2, min: 1, mod: 3 / 3 },
             ]),
     },
     43: {
@@ -592,8 +606,8 @@ export const itemStats: { [key: string | number]: any } = {
                 ]),
     },
     3: { name: "Agility", type: 0, statMod: 16 / 16 },
-    4: { name: "Strength", type: 0, statMod: 8 / 16 },
-    5: { name: "Intellect", type: 0, statMod: 8 / 16 },
+    4: { name: "Strength", type: 0, statMod: 16 / 16 },
+    5: { name: "Intellect", type: 0, statMod: 16 / 16 },
     6: { name: "Spirit", type: 0, statMod: 16 / 16 },
     12: { name: "Defense Rating", type: 1, statMod: 16 / 16 },
     13: { name: "Dodge Rating", type: 1, statMod: 16 / 16 },
